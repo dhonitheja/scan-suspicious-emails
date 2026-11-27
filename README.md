@@ -25,11 +25,17 @@ python email-scanner/scripts/scan_emails.py --source eml --path ./emails --forma
 python email-security-scan/scripts/security_audit.py --input scan.json --format markdown
 ```
 
-### 2. Scan an IMAP mailbox
+### 2. Scan an IMAP mailbox and notify on suspicious emails
 Set environment variables (use an App Password for Gmail/iCloud with 2FA):
 ```powershell
 $env:EMAIL_ADDRESS = "you@gmail.com"
 $env:EMAIL_PASSWORD = "your-app-password"
 python email-scanner/scripts/scan_emails.py --source imap --days 7 --limit 50 --format json > scan.json
-python email-security-scan/scripts/security_audit.py --input scan.json --format markdown
+python email-security-scan/scripts/security_audit.py --input scan.json --format markdown --notify-desktop --notify-threshold HIGH
 ```
+
+Post-scan notification flags on `security_audit.py`:
+- `--notify-desktop`: Show a Windows desktop alert when suspicious emails are found.
+- `--notify-webhook <url>` (or `ALERT_WEBHOOK_URL`): Post a JSON alert to Slack, Discord, or any webhook.
+- `--notify-email <recipient>` (or `ALERT_EMAIL_TO`): Send an SMTP alert email using `EMAIL_ADDRESS` / `EMAIL_PASSWORD` (and optional `EMAIL_SMTP_HOST` / `EMAIL_SMTP_PORT`).
+- `--notify-threshold MEDIUM|HIGH|CRITICAL` (default: `HIGH`).

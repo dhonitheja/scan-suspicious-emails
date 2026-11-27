@@ -31,7 +31,12 @@ malware indicators using [security_audit.py](./scripts/security_audit.py).
    - **Suspicious URLs**: IP-literal URLs, punycode (`xn--`), URL shorteners, non-HTTPS login/verify links, and excessive subdomains.
    - **Risky Attachments**: Executable/script extensions (`.exe`, `.scr`, `.js`, `.vbs`, `.hta`, `.bat`, `.ps1`, `.iso`), double extensions (e.g., `invoice.pdf.exe`), and macro-enabled Office files (`.docm`, `.xlsm`).
    - **Social Engineering Cues**: Urgent credential/payment pressure combined with external links.
-4. **Report Clearly**:
+4. **Post-Scan Notifications (Optional)**:
+   Trigger alerts automatically whenever any email meets `--notify-threshold` (`MEDIUM`, `HIGH`, or `CRITICAL`; default `HIGH`):
+   - **Desktop toast (Windows)**: `--notify-desktop`
+   - **Webhook (Slack / Discord / Teams / custom)**: `--notify-webhook <url>` or `ALERT_WEBHOOK_URL`
+   - **Email alert (SMTP)**: `--notify-email <recipient>` or `ALERT_EMAIL_TO` (uses `EMAIL_ADDRESS`, `EMAIL_PASSWORD`, and optional `EMAIL_SMTP_HOST` / `EMAIL_SMTP_PORT`)
+5. **Report Clearly**:
    Present `CRITICAL` and `HIGH` risk emails first with concrete evidence (exact
    mismatched domains, flagged URLs, or attachment filenames) and recommend
    action (do not click links/open attachments, verify via official channel).

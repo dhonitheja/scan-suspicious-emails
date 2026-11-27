@@ -10,13 +10,19 @@ from __future__ import annotations
 import argparse
 import email
 from email import policy
+from email.message import EmailMessage
 from email.utils import parseaddr
 import json
+import os
 from pathlib import Path
 import re
+import smtplib
+import ssl
+import subprocess
 import sys
 from typing import Any
 from urllib.parse import urlparse
+import urllib.request
 
 RISKY_EXTENSIONS = {
     ".exe", ".scr", ".bat", ".cmd", ".com", ".pif", ".vbs", ".vbe",
@@ -256,12 +262,145 @@ def format_markdown(results: list[dict[str, Any]]) -> str:
     return "\n".join(lines)
 
 
+RISK_ORDER = {"LOW": 0, "MEDIUM": 1, "HIGH": 2, "CRITICAL": 3}
+
+SMTP_HOST_MAP = {
+    "gmail.com": "smtp.gmail.com",
+    "googlemail.com": "smtp.gmail.com",
+    "outlook.com": "smtp.office365.com",
+    "hotmail.com": "smtp.office365.com",
+    "live.com": "smtp.office365.com",
+    "icloud.com": "smtp.mail.me.com",
+    "yahoo.com": "smtp.mail.yahoo.com",
+    "fastmail.com": "smtp.fastmail.com",
+}
+
+
+def filter_suspicious(results: list[dict[str, Any]], threshold: str) -> list[dict[str, Any]]:
+    """Return audited emails meeting or exceeding the risk threshold."""
+    min_rank = RISK_ORDER[threshold]
+    return [r for r in results if RISK_ORDER.get(r["risk_level"], 0) >= min_rank]
+
+
+def build_alert_summary(flagged: list[dict[str, Any]]) -> str:
+    """Format a concise plain-text alert summary for flagged suspicious emails."""
+    lines = [f"Suspicious Email Alert: {len(flagged)} message(s) flagged", ""]
+    for idx, item in enumerate(flagged, start=1):
+        rules = ", ".join(f["rule"] for f in item.get("findings", []))
+        lines.append(
+            f"{idx}. [{item['risk_level']} {item['risk_score']}/100] "
+            f"{item['subject'] or '(No Subject)'} | From: {item['from']}"
+        )
+        if rules:
+            lines.append(f"   Rules: {rules}")
+    return "\n".join(lines)
+
+
+def notify_webhook(webhook_url: str, flagged: list[dict[str, Any]]) -> None:
+    """Send suspicious email summary to a Slack/Discord/generic JSON webhook."""
+    summary = build_alert_summary(flagged)
+    payload = json.dumps(
+        {
+            "text": summary,
+            "content": summary,
+            "flagged_count": len(flagged),
+            "alerts": flagged,
+        }
+    ).encode("utf-8")
+    req = urllib.request.Request(
+        webhook_url,
+        data=payload,
+        headers={"Content-Type": "application/json", "User-Agent": "email-security-scan/1.0"},
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=15) as resp:
+        if resp.status >= 400:
+            raise RuntimeError(f"Webhook returned HTTP {resp.status}")
+
+
+def notify_email(recipient: str, flagged: list[dict[str, Any]]) -> None:
+    """Send an alert email via SMTP when suspicious messages are detected."""
+    sender = os.environ.get("EMAIL_ADDRESS", "").strip()
+    password = os.environ.get("EMAIL_PASSWORD", "")
+    domain = sender.split("@")[-1].lower() if "@" in sender else ""
+    host = os.environ.get("EMAIL_SMTP_HOST", "").strip() or SMTP_HOST_MAP.get(domain, "")
+    port = int(os.environ.get("EMAIL_SMTP_PORT", "465"))
+
+    if not sender or not password or not host:
+        raise RuntimeError(
+            "Missing SMTP credentials. Set EMAIL_ADDRESS, EMAIL_PASSWORD, "
+            "and EMAIL_SMTP_HOST (if not a standard provider)."
+        )
+
+    msg = EmailMessage()
+    msg["From"] = sender
+    msg["To"] = recipient
+    msg["Subject"] = f"[Security Alert] {len(flagged)} suspicious email(s) detected"
+    msg.set_content(build_alert_summary(flagged))
+
+    ctx = ssl.create_default_context()
+    if port == 587:
+        with smtplib.SMTP(host, port, timeout=20) as smtp:
+            smtp.starttls(context=ctx)
+            smtp.login(sender, password)
+            smtp.send_message(msg)
+    else:
+        with smtplib.SMTP_SSL(host, port, context=ctx, timeout=20) as smtp:
+            smtp.login(sender, password)
+            smtp.send_message(msg)
+
+
+def notify_desktop(flagged: list[dict[str, Any]]) -> None:
+    """Show a desktop notification on Windows (best-effort)."""
+    title = f"Email Security Alert ({len(flagged)} suspicious)"
+    top = flagged[0]
+    body = f"[{top['risk_level']}] {top['subject'] or '(No Subject)'} from {top['from']}"
+    safe_title = title.replace("'", "''")
+    safe_body = body[:200].replace("'", "''")
+    if sys.platform == "win32":
+        ps_script = (
+            "Add-Type -AssemblyName System.Windows.Forms; "
+            "$n = New-Object System.Windows.Forms.NotifyIcon; "
+            "$n.Icon = [System.Drawing.SystemIcons]::Warning; "
+            "$n.Visible = $true; "
+            f"$n.ShowBalloonTip(8000, '{safe_title}', '{safe_body}', [System.Windows.Forms.ToolTipIcon]::Warning); "
+            "Start-Sleep -Seconds 2; $n.Dispose()"
+        )
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", ps_script],
+            check=False,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Security audit for emails.")
     group = parser.add_mutually_exclusive_group(required=True)
     group.add_argument("--input", help="JSON file produced by scan_emails.py")
     group.add_argument("--eml", help="Path to .eml file or directory of .eml files")
     parser.add_argument("--format", choices=["json", "markdown"], default="json")
+    parser.add_argument(
+        "--notify-threshold",
+        choices=["MEDIUM", "HIGH", "CRITICAL"],
+        default="HIGH",
+        help="Minimum risk level that triggers notifications (default: HIGH)",
+    )
+    parser.add_argument(
+        "--notify-webhook",
+        default=os.environ.get("ALERT_WEBHOOK_URL", ""),
+        help="Webhook URL (Slack/Discord/generic) to notify on suspicious emails",
+    )
+    parser.add_argument(
+        "--notify-email",
+        default=os.environ.get("ALERT_EMAIL_TO", ""),
+        help="Recipient email address for SMTP security alerts",
+    )
+    parser.add_argument(
+        "--notify-desktop",
+        action="store_true",
+        help="Show a desktop notification if suspicious emails are found",
+    )
     args = parser.parse_args()
 
     try:
@@ -278,10 +417,36 @@ def main() -> int:
         return 1
 
     audited = [audit_record(r) for r in records]
+    flagged = filter_suspicious(audited, args.notify_threshold)
+
+    if flagged:
+        if args.notify_webhook:
+            try:
+                notify_webhook(args.notify_webhook, flagged)
+            except Exception as exc:
+                print(f"Warning: webhook notification failed: {exc}", file=sys.stderr)
+        if args.notify_email:
+            try:
+                notify_email(args.notify_email, flagged)
+            except Exception as exc:
+                print(f"Warning: email notification failed: {exc}", file=sys.stderr)
+        if args.notify_desktop:
+            notify_desktop(flagged)
+
     if args.format == "markdown":
         print(format_markdown(audited))
     else:
-        print(json.dumps({"total_audited": len(audited), "results": audited}, indent=2))
+        print(
+            json.dumps(
+                {
+                    "total_audited": len(audited),
+                    "flagged_count": len(flagged),
+                    "notify_threshold": args.notify_threshold,
+                    "results": audited,
+                },
+                indent=2,
+            )
+        )
     return 0
 
 
