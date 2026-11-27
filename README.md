@@ -1,0 +1,35 @@
+# Scan Suspicious Emails — Agent Skills
+
+A pair of modular Antigravity / Claude-compatible agent skills for scanning emails from IMAP mailboxes or local `.eml`/`.mbox` exports and auditing them for phishing, spoofing, suspicious links, and risky attachments.
+
+## Included Skills
+
+- **`email-scanner`** (`email-scanner/SKILL.md`, `email-scanner/scripts/scan_emails.py`)  
+  Fetches, searches, and triages emails from IMAP (`Gmail`, `Outlook`, `iCloud`, `Fastmail`, custom IMAP) or local `.eml`/`.mbox` files using only the Python standard library.
+- **`email-security-scan`** (`email-security-scan/SKILL.md`, `email-security-scan/scripts/security_audit.py`)  
+  Audits `.eml` files or `scan_emails.py` JSON output for SPF/DKIM/DMARC failures, `Reply-To` / `Return-Path` / display-name spoofing, IP-literal or punycode URLs, URL shorteners, risky/double-extension attachments, and urgency cues.
+
+## Installation
+
+Copy both skill folders into your global skills directory (`~/.gemini/config/skills/` or `~/.agents/skills/`):
+
+```powershell
+Copy-Item -Recurse email-scanner, email-security-scan "$env:USERPROFILE\.gemini\config\skills\"
+```
+
+## Quick Usage
+
+### 1. Scan local `.eml` files
+```powershell
+python email-scanner/scripts/scan_emails.py --source eml --path ./emails --format json > scan.json
+python email-security-scan/scripts/security_audit.py --input scan.json --format markdown
+```
+
+### 2. Scan an IMAP mailbox
+Set environment variables (use an App Password for Gmail/iCloud with 2FA):
+```powershell
+$env:EMAIL_ADDRESS = "you@gmail.com"
+$env:EMAIL_PASSWORD = "your-app-password"
+python email-scanner/scripts/scan_emails.py --source imap --days 7 --limit 50 --format json > scan.json
+python email-security-scan/scripts/security_audit.py --input scan.json --format markdown
+```
