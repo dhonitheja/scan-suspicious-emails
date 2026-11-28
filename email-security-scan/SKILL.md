@@ -14,6 +14,21 @@ malware indicators using [security_audit.py](./scripts/security_audit.py).
 
 ## Workflow
 
+### Quick One-Step Scan & Notify (Recommended)
+To scan a specific mailbox (or filter by a target mail ID), audit for threats,
+and notify automatically in one command using
+[scan_and_notify.py](./scripts/scan_and_notify.py):
+
+```powershell
+python ./scripts/scan_and_notify.py --email you@gmail.com --days 7 --notify-desktop --notify-self
+```
+
+Optional flags:
+- `--target-sender suspicious@domain.com`: Filter for a specific sender/mail ID.
+- `--prompt-password`: Securely prompt for `EMAIL_PASSWORD` if not set in the environment.
+- `--source eml --path <file_or_dir>`: Scan local `.eml` files instead of IMAP.
+
+### Two-Step Pipeline
 1. **Obtain parsed email JSON or `.eml` files**:
    - Either point directly at an `.eml` file or directory (`--eml <path>`), or
    - Pipe/pass JSON output from `email-scanner` (`--input scan.json`).

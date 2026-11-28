@@ -19,7 +19,18 @@ Copy-Item -Recurse email-scanner, email-security-scan "$env:USERPROFILE\.gemini\
 
 ## Quick Usage
 
-### 1. Scan local `.eml` files
+### 1. One-Step Scan & Notify by Mail ID (Recommended)
+Scan a mailbox (`--email`) and/or filter for a specific sender (`--target-sender`), then notify automatically when suspicious emails are found:
+```powershell
+$env:EMAIL_PASSWORD = "your-app-password"
+python email-security-scan/scripts/scan_and_notify.py --email you@gmail.com --days 7 --notify-desktop --notify-self
+```
+Or filter for a specific sender mail ID on local `.eml` files:
+```powershell
+python email-security-scan/scripts/scan_and_notify.py --source eml --path ./emails --target-sender attacker@evil-domain.xyz --notify-desktop
+```
+
+### 2. Scan local `.eml` files (Two-Step)
 ```powershell
 python email-scanner/scripts/scan_emails.py --source eml --path ./emails --format json > scan.json
 python email-security-scan/scripts/security_audit.py --input scan.json --format markdown
